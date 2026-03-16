@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html :lang="currentLang">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dash for Tesla - 手机即仪表</title>
+    <meta name="description" content="Dash for Tesla - 免登录、免模块，通过官方蓝牙协议直连，手机秒变特斯拉仪表盘">
+    <link rel="icon" href="assets/logo.png">
+    
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Dash for Tesla - 手机即仪表">
+    <meta property="og:description" content="Dash for Tesla - 免登录、免模块，通过官方蓝牙协议直连，手机秒变特斯拉仪表盘">
+    <meta property="og:image" content="assets/summary.jpg">
+    <meta name="keywords" content="Tesla, 特斯拉, 仪表盘, Dashboard, Model 3, Model Y, 手机仪表盘, HUD, Bluetooth, 蓝牙仪表">
+
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 引入 Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+
+    <style>
+        html {
+            scroll-behavior: smooth;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #000;
+            color: #fff;
+        }
+        .gradient-text {
+            background: linear-gradient(to right, #3b82f6, #8b5cf6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        
+        /* 滚动动画相关 */
+        .reveal-section {
+            opacity: 0;
+            transform: translateY(30px);
+            transition: all 0.8s cubic-bezier(0.5, 0, 0, 1);
+        }
+        .reveal-section.active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        /* 导航栏毛玻璃 */
+        .nav-scrolled {
+            background-color: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding-top: 1rem !important;
+            padding-bottom: 1rem !important;
+        }
+    </style>
+</head>
+<body class="antialiased">
+    <div id="app" class="min-h-screen flex flex-col">
+        
+        <!-- 导航栏 -->
+        <nav class="fixed top-0 left-0 right-0 py-6 px-6 flex justify-between items-center z-50 transition-all duration-300" :class="{'nav-scrolled': isScrolled}">
+            <div class="flex items-center gap-3 max-w-6xl mx-auto w-full">
+                <div class="flex items-center gap-3 flex-grow">
+                    <img :src="assets.logo" alt="Logo" class="w-10 h-10 rounded-xl shadow-lg shadow-blue-500/20">
+                    <span class="text-xl font-bold tracking-wider hidden sm:inline">Dash for Tesla</span>
+                    <span class="text-lg font-bold tracking-wider sm:hidden">Dash</span>
+                </div>
+                
+                <div class="flex items-center gap-3">
+                <!-- 下载整合按钮 -->
+                <div class="relative group" @click="toggleQr('nav_download')">
+                    <button class="flex items-center gap-2 px-3 sm:px-5 py-2 sm:py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white transition-all shadow-lg shadow-blue-600/20 hover:shadow-blue-600/40 text-xs sm:text-sm font-bold tracking-wide transform hover:scale-105">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                        <span class="hidden sm:inline">{{ t.nav_download }}</span>
+                        <span class="sm:hidden">App</span>
+                        <svg class="w-3 h-3 transition-transform duration-300 opacity-80" :class="activeQr === 'nav_download' ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    
+                    <div class="absolute right-0 top-full mt-4 w-60 p-2 bg-[#1c1c1e] border border-white/10 rounded-2xl shadow-2xl shadow-black/50 transition-all duration-300 transform origin-top-right z-50 flex flex-col gap-1 backdrop-blur-xl"
+                         :class="activeQr === 'nav_download' ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible translate-y-2 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0'">
+                        
+                        <!-- iOS -->
+                        <a href="https://apps.apple.com/cn/app/dash-for-tesla/id6758935103" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-white/5 transition group/item">
+                            <div class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white group-hover/item:bg-blue-500 transition">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 384 512"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 52.3-11.4 69.5-34.3z"/></svg>
+                            </div>
+                            <span class="text-sm font-medium text-gray-200 group-hover/item:text-white">{{ t.nav_ios }}</span>
+                        </a>
+
+                        <!-- Android -->
+                        <a href="https://www.pgyer.com/dashfortesla" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-white/5 transition group/item">
+                            <div class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white group-hover/item:bg-green-500 transition">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 576 512"><path d="M420.55,301.93a24,24,0,1,1,24-24,24,24,0,0,1-24,24m-265.1,0a24,24,0,1,1,24-24,24,24,0,0,1-24,24m273.7-144.48,47.94-83a10,10,0,1,0-17.27-10h0l-48.54,84.07A301.25,301.25,0,0,0,288,135.76a301.47,301.47,0,0,0-123.29,12.74l-48.54-84.07a10,10,0,1,0-17.27,10l47.94,83C66.6,204.34,0,302.27,0,415.46H576C576,302.27,509.4,204.34,429.15,157.45Z"/></svg>
+                            </div>
+                            <span class="text-sm font-medium text-gray-200 group-hover/item:text-white">{{ t.nav_android }}</span>
+                        </a>
+
+                        <!-- Tools -->
+                        <a href="https://www.pgyer.com/stellar-android" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-white/5 transition group/item">
+                            <div class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white group-hover/item:bg-purple-500 transition">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                            </div>
+                            <span class="text-sm font-medium text-gray-200 group-hover/item:text-white">{{ t.nav_tools }}</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- 语言切换按钮 -->
+                <button @click="toggleLang" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 transition text-sm font-medium border border-white/5">
+                    {{ currentLang === 'zh' ? 'EN' : '中' }}
+                </button>
+                </div>
+            </div>
+        </nav>
+
+        <main class="flex-grow pt-20">
+            <!-- Hero 区域 -->
+            <section class="reveal-section relative pt-20 pb-24 px-6 text-center overflow-hidden">
+                <div class="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-blue-600/20 rounded-full blur-[100px] -z-10"></div>
+
+                <h1 class="text-5xl md:text-7xl font-extrabold mb-8 leading-tight">
+                    {{ t.hero_title_1 }} <br/>
+                    {{ t.hero_title_2 }} <span class="gradient-text">{{ t.hero_title_highlight }}</span>
+                </h1>
+                
+                <p class="text-lg md:text-xl text-gray-400 max-w-2xl mx-auto mb-16 leading-relaxed">
+                    {{ t.hero_desc_1 }}<br/>
+                    {{ t.hero_desc_2 }}
+                </p>
+
+                <div class="flex flex-col sm:flex-row gap-4 justify-center items-center mb-16 relative z-30 lg:hidden">
+                    <a href="https://apps.apple.com/cn/app/dash-for-tesla/id6758935103" target="_blank" rel="noopener noreferrer" class="bg-blue-600 hover:bg-blue-500 text-white px-8 py-4 rounded-full font-bold text-lg transition transform hover:scale-105 shadow-lg shadow-blue-600/30 flex items-center gap-2 relative z-10">
+                        <svg class="w-6 h-6" viewBox="0 0 384 512" fill="currentColor"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 52.3-11.4 69.5-34.3z"/></svg>
+                        {{ t.btn_download }}
+                    </a>
+                </div>
+
+                <!-- 核心特性 (前置到 Hero 下方) -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto text-left mb-24 px-4">
+                    <div v-for="(feature, index) in t.features" :key="index" class="relative group p-8 rounded-3xl bg-white/5 border border-white/10 hover:bg-white/10 hover:border-blue-500/30 transition-all duration-300 hover:-translate-y-1">
+                        <div class="absolute inset-0 bg-gradient-to-br from-blue-600/5 to-transparent opacity-0 group-hover:opacity-100 transition duration-300 rounded-3xl"></div>
+                        <div class="relative z-10">
+                            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500/20 to-purple-500/20 flex items-center justify-center text-blue-400 mb-6 group-hover:scale-110 transition duration-300 shadow-lg shadow-blue-900/20">
+                                <span class="text-3xl" v-html="featureIcon(index)"></span>
+                            </div>
+                            <h3 class="text-xl font-bold mb-3 text-white group-hover:text-blue-300 transition">{{ feature.title }}</h3>
+                            <p class="text-gray-400 text-sm leading-relaxed group-hover:text-gray-300 transition">{{ feature.desc }}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 视频与教程区域 (整合) -->
+                <div class="max-w-6xl mx-auto mb-20 px-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                        <!-- 演示视频 -->
+                        <a href="http://xhslink.com/o/eHOmMY7qcZ" target="_blank" rel="noopener noreferrer" class="block group relative rounded-3xl overflow-hidden shadow-2xl border border-white/10 hover:border-red-500/50 transition duration-300">
+                            <div class="absolute inset-0">
+                                <img :src="assets.horizontal_screenshots[0]" class="w-full h-full object-cover opacity-40 blur-sm group-hover:scale-105 transition duration-700">
+                                <div class="absolute inset-0 bg-black/40 group-hover:bg-black/30 transition"></div>
+                            </div>
+                            <div class="relative z-10 aspect-video flex flex-col items-center justify-center p-8">
+                                <div class="w-16 h-16 bg-red-500 rounded-full flex items-center justify-center shadow-lg shadow-red-500/30 group-hover:scale-110 transition duration-300 mb-4">
+                                    <svg class="w-8 h-8 text-white ml-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                                </div>
+                                <h3 class="text-xl md:text-2xl font-bold text-white mb-2">{{ t.video_btn }}</h3>
+                                <p class="text-gray-200 text-sm flex items-center gap-2">
+                                    <span class="bg-red-500 text-white text-xs px-2 py-0.5 rounded">{{ t.video_tip_1 }}</span>
+                                    {{ t.video_tip_2 }}
+                                </p>
+                            </div>
+                        </a>
+
+                        <!-- 配对教程 -->
+                        <a href="http://xhslink.com/o/A2UvbH9iHLv" target="_blank" rel="noopener noreferrer" class="block group relative rounded-3xl overflow-hidden shadow-2xl border border-white/10 hover:border-blue-500/50 transition duration-300">
+                            <div class="absolute inset-0">
+                                <img :src="assets.guide[0]" class="w-full h-full object-cover opacity-40 blur-sm group-hover:scale-105 transition duration-700">
+                                <div class="absolute inset-0 bg-black/40 group-hover:bg-black/30 transition"></div>
+                            </div>
+                            <div class="relative z-10 aspect-video flex flex-col items-center justify-center p-8">
+                                <div class="w-16 h-16 bg-blue-500 rounded-full flex items-center justify-center shadow-lg shadow-blue-500/30 group-hover:scale-110 transition duration-300 mb-4">
+                                    <svg class="w-8 h-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                                </div>
+                                <h3 class="text-xl md:text-2xl font-bold text-white mb-2">{{ t.tutorial_btn }}</h3>
+                                <p class="text-gray-200 text-sm flex items-center gap-2">
+                                    <span class="bg-blue-500 text-white text-xs px-2 py-0.5 rounded">{{ t.video_tip_1 }}</span>
+                                    {{ t.video_tip_2 }}
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+
+
+            </section>
+
+            <!-- 截图展示 -->
+            <section class="reveal-section py-24 px-6 bg-gradient-to-b from-transparent to-gray-900/50">
+                <div class="max-w-6xl mx-auto">
+                    <h2 class="text-4xl font-bold text-center mb-16">{{ t.section_ui }}</h2>
+                    
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center px-4">
+                        <!-- 左侧：竖屏手机展示 -->
+                        <div class="lg:col-span-4 flex justify-center lg:justify-end order-2 lg:order-1">
+                            <div class="relative w-[280px] rounded-[3rem] border-[8px] border-[#121212] shadow-2xl shadow-blue-900/20 overflow-hidden transform hover:scale-[1.02] transition duration-500 cursor-zoom-in bg-black"
+                                 @click="openPreview(assets.vertical_screenshot)">
+                                <img :src="assets.vertical_screenshot" class="w-full h-auto object-cover" alt="Vertical UI">
+                                <!-- 顶部灵动岛 -->
+                                <div class="absolute top-3 left-1/2 -translate-x-1/2 w-24 h-7 bg-black rounded-full z-20 pointer-events-none"></div>
+                            </div>
+                        </div>
+
+                        <!-- 右侧：横屏截图网格 -->
+                        <div class="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6 order-1 lg:order-2">
+                            <div v-for="(img, idx) in assets.horizontal_screenshots" :key="idx" 
+                                 class="relative rounded-[2rem] border-[8px] border-[#121212] shadow-2xl overflow-hidden group cursor-zoom-in bg-black transform hover:scale-[1.02] transition duration-500 aspect-video"
+                                 :class="{'md:col-span-2 md:aspect-[21/9]': idx === 0}" 
+                                 @click="openPreview(img)">
+                                <img :src="img" class="w-full h-full object-cover" loading="lazy" alt="Horizontal UI">
+                                <!-- 侧边灵动岛 -->
+                                <div class="absolute left-3 top-1/2 -translate-y-1/2 w-7 h-24 bg-black rounded-full z-20 pointer-events-none"></div>
+                                <div class="absolute inset-0 bg-black/0 group-hover:bg-white/10 transition duration-300 z-20"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 全景展示 -->
+            <section class="reveal-section py-24 px-6">
+                <div class="max-w-6xl mx-auto">
+                    <h2 class="text-4xl font-bold text-center mb-6">{{ t.section_overview }}</h2>
+                    <p class="text-gray-400 text-center mb-16 text-lg">{{ t.section_overview_desc }}</p>
+                    <div class="rounded-3xl overflow-hidden shadow-2xl shadow-blue-900/20 border border-white/10 group cursor-zoom-in relative"
+                         @click="openPreview(assets.summary)">
+                        <img :src="assets.summary" class="w-full h-auto object-cover transform group-hover:scale-[1.02] transition duration-700" alt="Overview">
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition duration-300 flex items-end justify-center pb-8">
+                            <span class="text-white/90 text-lg font-medium tracking-wide">{{ t.click_to_view }}</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 连接流程 -->
+            <section class="reveal-section py-24 px-6 bg-gradient-to-b from-gray-900/50 to-transparent">
+                <div class="max-w-7xl mx-auto">
+                    <h2 class="text-4xl font-bold text-center mb-6">{{ t.section_guide }}</h2>
+                    <p class="text-gray-400 text-center mb-20 text-lg">{{ t.section_guide_desc }}</p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10 px-4">
+                        <div v-for="(img, idx) in assets.guide" :key="idx" 
+                             class="group relative flex flex-col items-center">
+                            <div class="absolute -top-6 left-1/2 -translate-x-1/2 w-12 h-12 rounded-full bg-blue-600 border-4 border-gray-900 flex items-center justify-center z-10 shadow-lg shadow-blue-900/50">
+                                <span class="font-bold text-xl">{{ idx + 1 }}</span>
+                            </div>
+                            <div class="w-full aspect-[4/3] rounded-2xl overflow-hidden border-2 border-white/5 bg-white/5 cursor-zoom-in relative shadow-xl"
+                                 @click="openPreview(img)">
+                                <img :src="img" class="w-full h-full object-cover transition duration-500 group-hover:scale-105" loading="lazy" :alt="'Step ' + (idx + 1)">
+                                <div class="absolute inset-0 bg-black/0 group-hover:bg-white/10 transition duration-300"></div>
+                            </div>
+                            <div v-if="(idx + 1) % 3 !== 0 && idx !== assets.guide.length - 1" 
+                                 class="hidden lg:block absolute top-1/2 -right-4 w-8 h-0.5 bg-gradient-to-r from-blue-600/50 to-transparent transform -translate-y-1/2 z-0"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 加入社区 -->
+            <section class="reveal-section py-24 px-6 bg-black/50 border-t border-white/5">
+                <div class="max-w-4xl mx-auto text-center">
+                    <h2 class="text-4xl font-bold mb-6">{{ t.section_community }}</h2>
+                    <p class="text-gray-400 mb-16 text-lg">{{ t.section_community_desc }}</p>
+                    
+                    <div class="flex flex-col md:flex-row justify-center gap-6 flex-wrap">
+                        <!-- 交流群 -->
+                        <div class="relative group cursor-pointer" @click="toggleQr('wx_group')">
+                            <div class="min-w-[11rem] px-6 w-auto h-16 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-center gap-2 hover:bg-green-600/20 hover:border-green-500/50 transition duration-300">
+                                <span class="text-green-400 font-bold text-xl">WX</span>
+                                <span class="font-bold text-base whitespace-nowrap">{{ t.wx_group }}</span>
+                            </div>
+                            <div class="absolute left-1/2 -translate-x-1/2 bottom-full mb-4 w-48 p-2 bg-white rounded-xl shadow-2xl transition-all duration-300 transform z-20"
+                                 :class="activeQr === 'wx_group' ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible translate-y-2 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0'">
+                                <img :src="assets.wx_group" alt="Group QR" class="w-full h-full object-cover rounded-lg">
+                                <p class="text-xs text-gray-500 mt-2 font-medium">{{ t.scan_join }}</p>
+                                <div class="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[8px] border-t-white"></div>
+                            </div>
+                        </div>
+
+                        <!-- 交流群 1 -->
+                        <div class="relative group cursor-pointer" @click="toggleQr('xhs_group_1')">
+                            <div class="min-w-[11rem] px-6 w-auto h-16 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-center gap-2 hover:bg-red-600/20 hover:border-red-500/50 transition duration-300">
+                                <span class="text-red-500 font-bold text-xl">RED</span>
+                                <span class="font-bold text-base whitespace-nowrap">{{ t.xhs_group_1 }}</span>
+                            </div>
+                            <div class="absolute left-1/2 -translate-x-1/2 bottom-full mb-4 w-48 p-2 bg-white rounded-xl shadow-2xl transition-all duration-300 transform z-20"
+                                 :class="activeQr === 'xhs_group_1' ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible translate-y-2 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0'">
+                                <img :src="assets.xhs_group_1" alt="Group 1 QR" class="w-full h-full object-cover rounded-lg">
+                                <p class="text-xs text-gray-500 mt-2 font-medium">{{ t.scan_join }}</p>
+                                <div class="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[8px] border-t-white"></div>
+                            </div>
+                        </div>
+
+                        <!-- 交流群 2 -->
+                        <div class="relative group cursor-pointer" @click="toggleQr('xhs_group_2')">
+                            <div class="min-w-[11rem] px-6 w-auto h-16 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-center gap-2 hover:bg-red-600/20 hover:border-red-500/50 transition duration-300">
+                                <span class="text-red-500 font-bold text-xl">RED</span>
+                                <span class="font-bold text-base whitespace-nowrap">{{ t.xhs_group_2 }}</span>
+                            </div>
+                            <div class="absolute left-1/2 -translate-x-1/2 bottom-full mb-4 w-48 p-2 bg-white rounded-xl shadow-2xl transition-all duration-300 transform z-20"
+                                 :class="activeQr === 'xhs_group_2' ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible translate-y-2 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0'">
+                                <img :src="assets.xhs_group_2" alt="Group 2 QR" class="w-full h-full object-cover rounded-lg">
+                                <p class="text-xs text-gray-500 mt-2 font-medium">{{ t.scan_join }}</p>
+                                <div class="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[8px] border-t-white"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+
+        </main>
+
+        <!-- Lightbox -->
+        <transition 
+            enter-active-class="transition duration-300 ease-out" 
+            enter-from-class="opacity-0" 
+            enter-to-class="opacity-100"
+            leave-active-class="transition duration-200 ease-in" 
+            leave-from-class="opacity-100" 
+            leave-to-class="opacity-0"
+        >
+            <div v-if="previewImage" class="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4 backdrop-blur-sm" @click="closePreview">
+                <button class="absolute top-6 right-6 text-white/70 hover:text-white p-2 rounded-full bg-white/10 hover:bg-white/20 transition">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+                <img :src="previewImage" class="max-w-full max-h-[90vh] rounded-2xl shadow-2xl transform transition scale-100" @click.stop>
+            </div>
+        </transition>
+
+        <!-- 回到顶部按钮 -->
+        <transition 
+            enter-active-class="transition duration-300 ease-out" 
+            enter-from-class="opacity-0 translate-y-4" 
+            enter-to-class="opacity-100 translate-y-0"
+            leave-active-class="transition duration-200 ease-in" 
+            leave-from-class="opacity-100 translate-y-0" 
+            leave-to-class="opacity-0 translate-y-4"
+        >
+            <button v-if="showBackToTop" @click="scrollToTop" class="fixed bottom-6 right-6 z-40 w-12 h-12 rounded-full bg-blue-600/90 backdrop-blur-md hover:bg-blue-500 text-white shadow-xl shadow-blue-600/20 flex items-center justify-center transition-all transform hover:scale-110 border border-white/10 group">
+                <svg class="w-6 h-6 group-hover:-translate-y-1 transition duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"></path></svg>
+            </button>
+        </transition>
+
+        <footer class="py-12 text-center text-gray-600 text-sm border-t border-white/5">
+            <div class="flex justify-center items-center gap-6 mb-8">
+                <!-- 邮箱按钮 (防爬虫混淆) -->
+                <button @click="handleEmailClick" class="group flex items-center gap-2 text-gray-500 hover:text-blue-400 transition" :title="t.send_email">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                    <span>Email</span>
+                </button>
+
+                <!-- 微信按钮 -->
+                <div class="relative group" @click="toggleQr('dev_wx')">
+                    <button class="flex items-center gap-2 text-gray-500 hover:text-green-400 transition">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8.69 13.54c.66 0 1.2.54 1.2 1.2s-.54 1.2-1.2 1.2-1.2-.54-1.2-1.2.54-1.2 1.2-1.2zm5.79-2.9c.77 0 1.4.63 1.4 1.4s-.63 1.4-1.4 1.4-1.4-.63-1.4-1.4.63-1.4 1.4-1.4zm-7.6-6.1c5.21 0 9.44 3.73 9.44 8.35 0 1.63-.53 3.15-1.45 4.45l.65 3.32-3.41-1.6c-1.57.75-3.3 1.18-5.13 1.18-5.21 0-9.44-3.74-9.44-8.35S4.23 4.54 9.44 4.54z"/></svg>
+                        <span>WeChat</span>
+                    </button>
+                    <div class="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-40 p-3 bg-white rounded-xl shadow-2xl transition-all duration-300 transform z-50"
+                         :class="activeQr === 'dev_wx' ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible translate-y-2 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0'">
+                        <img :src="assets.wx" alt="WeChat QR" class="w-full h-auto rounded-lg mb-2">
+                        <p class="text-xs text-center text-gray-500 font-medium">{{ t.scan_add_dev }}</p>
+                        <div class="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[8px] border-t-white"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-center items-center gap-6 mb-8 text-xs text-gray-500">
+                <a href="#" class="hover:text-gray-300 transition">{{ t.footer_privacy }}</a>
+                <span class="w-1 h-1 bg-gray-600 rounded-full"></span>
+                <a href="#" class="hover:text-gray-300 transition">{{ t.footer_terms }}</a>
+            </div>
+
+            <p class="mb-2">Designed by Chen</p>
+            <p>© 2026 Dash for Tesla. All rights reserved.</p>
+            <p class="mt-2 text-xs opacity-50">Not affiliated with Tesla, Inc.</p>
+        </footer>
+
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, watchEffect, onMounted, onUnmounted } = Vue
+
+        createApp({
+            setup() {
+                const currentLang = ref('zh')
+                const activeQr = ref(null)
+                const isScrolled = ref(false)
+                const showBackToTop = ref(false)
+
+                const toggleQr = (id) => {
+                    activeQr.value = activeQr.value === id ? null : id
+                }
+                
+                const scrollToTop = () => {
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
+                }
+
+                const handleScroll = () => {
+                    const scrollTop = window.scrollY
+                    isScrolled.value = scrollTop > 20
+                    showBackToTop.value = scrollTop > 500
+                    
+                    // 滚动入场动画检测
+                    const sections = document.querySelectorAll('.reveal-section')
+                    sections.forEach(section => {
+                        const rect = section.getBoundingClientRect()
+                        if (rect.top < window.innerHeight * 0.85) {
+                            section.classList.add('active')
+                        }
+                    })
+                }
+
+                onMounted(() => {
+                    window.addEventListener('scroll', handleScroll, { passive: true })
+                    handleScroll() // 初始化检测
+                })
+
+                onUnmounted(() => {
+                    window.removeEventListener('scroll', handleScroll)
+                })
+
+                const i18n = {
+                    zh: {
+                        title: "Dash for Tesla - 手机即仪表",
+                        meta_desc: "Dash for Tesla - 免登录、免模块，通过官方蓝牙协议直连，手机秒变特斯拉仪表盘",
+                        send_email: "发送邮件",
+                        scan_add_dev: "扫码添加开发者",
+                        hero_title_1: "你的手机",
+                        hero_title_2: "就是",
+                        hero_title_highlight: "最好的仪表盘",
+                        hero_desc_1: "无需繁琐的硬件改装，无需各种第三方硬件模块。",
+                        hero_desc_2: "通过特斯拉官方蓝牙协议直连，安全、零延迟、免登录。",
+                        btn_download: "App Store 下载",
+                        btn_testflight: "加入 TestFlight",
+                        nav_download: "下载",
+                        nav_ios: "iOS",
+                        nav_android: "Android",
+                        nav_tools: "应用授权",
+                        app_store_status: "已上架 App Store",
+                        video_btn: "观看实机演示",
+                        tutorial_btn: "查看配对教程",
+                        video_tip_1: "视频笔记",
+                        video_tip_2: "点击查看完整视频笔记",
+                        features: [
+                            { title: '免登陆 & 隐私安全', desc: '无需输入特斯拉账号密码，App 直接处理车辆数据，不经过任何第三方服务器，绝对保障隐私安全。' },
+                            { title: '官方蓝牙协议', desc: '采用 Tesla 官方 Fleet API 蓝牙协议 (BLE)，与手机钥匙同一机制，连接稳定高效。' },
+                            { title: '零延迟实时数据', desc: '毫秒级数据同步，车速、档位、电量、功率等关键信息实时响应，无卡顿。' }
+                        ],
+                        section_ui: "精美 UI，专为驾驶设计",
+                        section_overview: "全景展示",
+                        section_overview_desc: "一目了然，尽收眼底",
+                        click_to_view: "点击查看大图",
+                        section_guide: "连接流程",
+                        section_guide_desc: "简单几步，即刻开启仪表盘体验",
+                        section_community: "加入社区",
+                        section_community_desc: "与其他车主交流心得，获取最新内测资讯",
+                        wx_group: "交流群",
+                        xhs_group_1: "交流群 1",
+                        xhs_group_2: "交流群 2",
+                        scan_join: "扫码加入",
+                        footer_privacy: "隐私政策",
+                        footer_terms: "用户协议"
+                    },
+                    en: {
+                        title: "Dash for Tesla - Your Phone is Your Dashboard",
+                        meta_desc: "Dash for Tesla - Login-free, module-free, direct connection via official Bluetooth protocol. Turn your phone into a Tesla dashboard.",
+                        send_email: "Send Email",
+                        scan_add_dev: "Scan to add developer",
+                        hero_title_1: "Your Phone",
+                        hero_title_2: "Is The",
+                        hero_title_highlight: "Best Dashboard",
+                        hero_desc_1: "No complex hardware mods, no third-party hardware modules.",
+                        hero_desc_2: "Direct connection via Tesla official Bluetooth protocol. Safe, zero latency, login-free.",
+                        btn_download: "Download on App Store",
+                        btn_testflight: "Join TestFlight",
+                        nav_download: "Download",
+                        nav_ios: "iOS",
+                        nav_android: "Android",
+                        nav_tools: "App Authorization",
+                        app_store_status: "Available on App Store",
+                        video_btn: "Watch Demo Video",
+                        tutorial_btn: "View Pairing Tutorial",
+                        video_tip_1: "Video Note",
+                        video_tip_2: "Click to view full video",
+                        features: [
+                            { title: 'Login-free & Privacy Safe', desc: 'No Tesla account password needed. App processes vehicle data directly. No third-party servers. 100% privacy.' },
+                            { title: 'Official Bluetooth Protocol', desc: 'Uses Tesla official Fleet API Bluetooth protocol (BLE). Same mechanism as phone key. Stable and efficient.' },
+                            { title: 'Zero Latency Real-time Data', desc: 'Millisecond-level data sync. Speed, gear, battery, power - all in real-time.' }
+                        ],
+                        section_ui: "Exquisite UI, Designed for Driving",
+                        section_overview: "Overview",
+                        section_overview_desc: "Everything at a glance",
+                        click_to_view: "Click to view full size",
+                        section_guide: "Connection Guide",
+                        section_guide_desc: "Simple steps to start your dashboard experience",
+                        section_community: "Join Community",
+                        section_community_desc: "Connect with other owners, get latest beta news",
+                        wx_group: "Exchange Group",
+                        xhs_group_1: "Exchange Group 1",
+                        xhs_group_2: "Exchange Group 2",
+                        scan_join: "Scan to Join",
+                        footer_privacy: "Privacy Policy",
+                        footer_terms: "Terms of Use"
+                    }
+                }
+
+                const t = computed(() => i18n[currentLang.value])
+
+                // 动态更新页面标题和 Meta 描述
+                watchEffect(() => {
+                    document.title = t.value.title
+                    document.querySelector('meta[name="description"]').setAttribute('content', t.value.meta_desc)
+                    document.querySelector('meta[property="og:title"]').setAttribute('content', t.value.title)
+                    document.querySelector('meta[property="og:description"]').setAttribute('content', t.value.meta_desc)
+                })
+
+                const toggleLang = () => {
+                    currentLang.value = currentLang.value === 'zh' ? 'en' : 'zh'
+                }
+
+                const assets = ref({
+                    logo: 'assets/logo.png',
+                    wx: 'assets/qr_dev.png',
+                    wx_group: 'assets/qr_wx_group.png',
+                    xhs_group_1: 'assets/qr_xhs_group_1.png',
+                    xhs_group_2: 'assets/qr_xhs_group_2.png',
+                    app_store: 'assets/app_store_preview.jpg',
+                    vertical_screenshot: 'assets/screenshot_vertical.png',
+                    horizontal_screenshots: [
+                        'assets/screenshot_h_1.png',
+                        'assets/screenshot_h_2.png',
+                        'assets/screenshot_h_3.png'
+                    ],
+                    guide: [
+                        'assets/guide_1.jpg', 'assets/guide_2.jpg', 'assets/guide_3.jpg', 
+                        'assets/guide_4.jpg', 'assets/guide_5.jpg', 'assets/guide_6.jpg'
+                    ],
+                    summary: 'assets/summary.jpg'
+                })
+
+                const previewImage = ref(null)
+
+                const openPreview = (src) => {
+                    previewImage.value = src
+                    document.body.style.overflow = 'hidden'
+                }
+
+                const closePreview = () => {
+                    previewImage.value = null
+                    document.body.style.overflow = ''
+                }
+
+                const featureIcon = (index) => {
+                    const icons = [
+                        // 安全图标
+                        '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>',
+                        // 蓝牙图标
+                        '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.5 10.5L21 3m-5 0h5v5m0 6l-7.5 7.5L12 3l1.5 1.5"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-7.5-7.5M12 12l9 9"></path></svg>', // 临时用个类似的
+                        // 闪电/速度图标
+                        '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>'
+                    ]
+                    return icons[index]
+                }
+
+                const handleEmailClick = () => {
+                    const user = 'xiaoxiaohaozai'
+                    const domain = '163.com'
+                    window.location.href = `mailto:${user}@${domain}`
+                }
+
+                return {
+                    currentLang,
+                    activeQr,
+                    isScrolled,
+                    showBackToTop,
+                    toggleQr,
+                    scrollToTop,
+                    t,
+                    toggleLang,
+                    assets,
+                    previewImage,
+                    openPreview,
+                    closePreview,
+                    featureIcon,
+                    handleEmailClick
+                }
+            }
+        }).mount('#app')
+    </script>
+</body>
+</html>
